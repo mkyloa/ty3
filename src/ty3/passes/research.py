@@ -30,6 +30,13 @@ _RELEASE_NOISE = re.compile(
     re.IGNORECASE,
 )
 _YEAR = re.compile(r"\b(19\d{2}|20\d{2})\b")
+# Мовний суфікс зовнішніх субтитрів: `Movie.en.srt`, `Movie.eng.forced.srt` —
+# саме так їх кладуть поряд із відео Jellyfin/Plex. Знімаємо лише з кінця і
+# лише відомі коди, щоб не зʼїсти назву на кшталт «It».
+_LANG_SUFFIX = re.compile(
+    r"(?:[._](?:en|eng|english|uk|ukr|ua|default|forced|sdh|hi|cc))+$",
+    re.IGNORECASE,
+)
 _EPISODE = re.compile(r"\bS\d{1,2}E\d{1,3}\b", re.IGNORECASE)
 
 
@@ -40,6 +47,7 @@ def guess_title_from_filename(path: str | Path) -> tuple[str, int | None]:
     Результат — підказка, не істина: модель підтверджує його за репліками.
     """
     stem = Path(path).stem
+    stem = _LANG_SUFFIX.sub("", stem) or stem
     stem = re.sub(r"[._]+", " ", stem)
 
     year_match = _YEAR.search(stem)
