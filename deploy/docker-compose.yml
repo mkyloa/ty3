@@ -1,0 +1,30 @@
+# Поклади поряд sidecar.toml (з sidecar.example.toml) і .env (з .env.example), тоді:
+#   docker compose up -d --build
+#   docker compose run --rm ty3-jellyfin check
+services:
+  ty3-jellyfin:
+    build:
+      context: ..
+      args:
+        INSTALL_CLAUDE_CLI: "0"   # "1", якщо backend = "claude-cli"
+    image: ty3-jellyfin
+    container_name: ty3-jellyfin
+    restart: unless-stopped
+    # Той самий UID:GID, від якого працює Jellyfin — інакше .uk.srt буде чужим
+    # файлом, і Jellyfin/ти не зможете його видалити.
+    user: "1000:1000"
+    env_file: .env
+    volumes:
+      - ./sidecar.toml:/config/sidecar.toml:ro
+      - ./data:/data
+      # Медіа — НА ЗАПИС (сюди лягає .uk.srt). Найпростіше змонтувати за тим
+      # самим шляхом, що й у контейнері Jellyfin; тоді path_map не потрібен.
+      - /srv/media:/media
+    # Порт лише для вебхука від Jellyfin і перегляду стану. Не публікуй його в
+    # інтернет: API без автентифікації, окрім webhook_token.
+    ports:
+      - "127.0.0.1:8099:8099"
+    # Якщо Jellyfin у compose — поклади обидва в одну мережу й використовуй
+    # url = "http://jellyfin:8096". Якщо Jellyfin на хості — host.docker.internal:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

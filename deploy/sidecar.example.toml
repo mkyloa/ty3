@@ -1,0 +1,34 @@
+# Налаштування ty3-jellyfin. Секрети — у .env, не тут.
+
+[jellyfin]
+url = "http://host.docker.internal:8096"   # або http://jellyfin:8096 у спільній мережі compose
+# api_key = "…"                             # краще TY3_JELLYFIN_API_KEY у .env
+# Назви (або Id) бібліотек. Порожній список = усі бібліотеки фільмів і серіалів.
+libraries = ["Movies", "Shows"]
+
+# Потрібно, лише якщо сайдкар бачить медіа за ІНШИМ шляхом, ніж Jellyfin.
+# Ліворуч — шлях у Jellyfin, праворуч — у цьому контейнері.
+[jellyfin.path_map]
+# "/media" = "/media"
+
+[translate]
+# claude-cli | anthropic | gemini | stub (stub — перевірка встановлення без витрат:
+# кладе файл-заглушку замість перекладу)
+backend = "anthropic"
+model = "claude-opus-5-5"     # порожньо = типова модель бекенда
+effort = "high"
+# Мови-джерела (код мови дорожки в Jellyfin)
+source_languages = ["eng", "en"]
+target_suffix = "uk"          # Movie.uk.srt
+# Досьє (каст, імена) першої серії перевикористовується для решти серій
+reuse_series_dossier = true
+# Свій config.toml ty3 (норми субтитрів, розмір чанків) — змонтуй і вкажи шлях
+# ty3_config = "/config/ty3.toml"
+
+[service]
+state_dir = "/data"
+listen_port = 8099
+scan_interval_min = 360       # повне сканування раз на 6 год; 0 = лише вебхук і /scan
+scan_on_start = true
+daily_budget_usd = 10         # стоп нових завдань після $10 за добу (UTC); 0 = без ліміту
+max_attempts = 3
