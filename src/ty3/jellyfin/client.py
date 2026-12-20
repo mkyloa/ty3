@@ -16,6 +16,9 @@ __all__ = ["JellyfinClient", "JellyfinError", "ITEM_FIELDS"]
 
 # Що потрібно сайдкару про елемент: де файл, які дорожки, і метадані для контексту
 ITEM_FIELDS = "Path,MediaStreams,ProductionYear,Overview,People,Genres,ParentId"
+# Для сканування всієї бібліотеки — без касту й синопсису: на тисячах елементів
+# People роздуває відповідь у рази, а для рішення «перекладати чи ні» не потрібен.
+SCAN_FIELDS = "Path,MediaStreams,ProductionYear"
 _PAGE = 200
 
 
@@ -88,7 +91,7 @@ class JellyfinClient:
                     "Recursive": "true",
                     "IncludeItemTypes": "Movie,Episode",
                     "IsMissing": "false",
-                    "Fields": ITEM_FIELDS,
+                    "Fields": SCAN_FIELDS,
                     "StartIndex": start,
                     "Limit": _PAGE,
                 },
