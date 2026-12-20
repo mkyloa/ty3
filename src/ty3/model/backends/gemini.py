@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from .base import BackendError, Completion, Prompt, Tools, Usage
+from .base import BackendError, Completion, PermanentBackendError, Prompt, Tools, Usage
 
 __all__ = ["GeminiBackend"]
 
@@ -27,7 +27,24 @@ _EFFORT_TO_LEVEL = {
 }
 
 
+# Gemini 2.x не знає thinking_level (це параметр Gemini 3+) — там глибина
+# задається бюджетом токенів. -1 = динамічний бюджет на розсуд моделі.
+_EFFORT_TO_BUDGET = {"low": 1024, "medium": 4096, "high": -1, "xhigh": -1, "max": -1}
+
+
+def uses_thinking_budget(model: str) -> bool:
+    return model.startswith("gemini-2")
+
+
+def thinking_config(types, model: str, effort: str):
+    if uses_thinking_budget(model):
+        return types.ThinkingConfig(thinking_budget=_EFFORT_TO_BUDGET.get(effort, -1))
+    return types.ThinkingConfig(thinking_level=_EFFORT_TO_LEVEL.get(effort, "high"))
+
+
 class GeminiBackend:
+    revision = "2"
+
     name = "gemini"
 
     def __init__(
@@ -36,21 +53,23 @@ class GeminiBackend:
         api_key: str | None = None,
         timeout_s: int = 900,
     ) -> None:
-        try:
-            from google import genai
-        except ImportError as exc:  # pragma: no cover - залежить від оточення
-            raise BackendError(
-                "не встановлено google-genai: pip install google-genai"
-            ) from exc
-
+        # Ключ перевіряємо ДО імпорту SDK: без ключа бекенд непридатний у будь-
+        # якому разі, і саме про ключ користувач має дізнатися першим.
         key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get(
             "GOOGLE_API_KEY"
         )
         if not key:
-            raise BackendError(
+            raise PermanentBackendError(
                 "не задано GEMINI_API_KEY. Безкоштовний ключ: "
                 "https://aistudio.google.com/apikey"
             )
+        try:
+            from google import genai
+        except ImportError as exc:  # pragma: no cover - залежить від оточення
+            raise PermanentBackendError(
+                "не встановлено google-genai: pip install 'ty3[gemini]'"
+            ) from exc
+
         from google.genai import types
 
         self._types = types
@@ -130,9 +149,7 @@ class GeminiBackend:
         kwargs: dict[str, Any] = {
             "system_instruction": prompt.stable_prefix,
             "max_output_tokens": max_tokens,
-            "thinking_config": types.ThinkingConfig(
-                thinking_level=_EFFORT_TO_LEVEL.get(effort, "high")
-            ),
+            "thinking_config": thinking_config(types, self.model, effort),
         }
         if schema is not None:
             kwargs["response_mime_type"] = "application/json"
