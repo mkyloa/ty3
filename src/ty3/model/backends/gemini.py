@@ -9,10 +9,12 @@ grounding-пошуком в одному виклику — тому прохі�
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from ..pricing import cost_of
 from .base import BackendError, Completion, PermanentBackendError, Prompt, Tools, Usage
 
 __all__ = ["GeminiBackend"]
@@ -167,15 +169,29 @@ class GeminiBackend:
             raise BackendError(f"{self.name}: {type(exc).__name__}: {exc}") from exc
 
     def _to_completion(self, response: Any, data: dict | None) -> Completion:
-        meta = getattr(response, "usage_metadata", None)
+        usage = usage_from_metadata(getattr(response, "usage_metadata", None))
         return Completion(
             text=getattr(response, "text", None) or "",
             data=data,
-            usage=Usage(
-                input_tokens=int(getattr(meta, "prompt_token_count", 0) or 0),
-                output_tokens=int(getattr(meta, "candidates_token_count", 0) or 0),
-                cache_read_tokens=int(getattr(meta, "cached_content_token_count", 0) or 0),
-            ),
+            usage=replace(usage, cost_usd=cost_of(self.model, usage)),
             backend=self.name,
             model=self.model,
         )
+
+
+def usage_from_metadata(meta: Any) -> Usage:
+    """Токени Gemini у термінах `Usage`.
+
+    Дві пастки: `prompt_token_count` уже ВКЛЮЧАЄ кешовані токени (віднімаємо,
+    щоб не платити за них двічі), а `candidates_token_count` НЕ включає thinking
+    — його Google рахує окремо (`thoughts_token_count`), але оплачує як вихід.
+    """
+    def count(name: str) -> int:
+        return int(getattr(meta, name, 0) or 0)
+
+    cached = count("cached_content_token_count")
+    return Usage(
+        input_tokens=max(0, count("prompt_token_count") - cached),
+        output_tokens=count("candidates_token_count") + count("thoughts_token_count"),
+        cache_read_tokens=cached,
+    )
