@@ -22,6 +22,7 @@ dev = [
 
 [project.scripts]
 ty3 = "ty3.cli:main"
+ty3-jellyfin = "ty3.jellyfin.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

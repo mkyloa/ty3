@@ -100,6 +100,7 @@ class PipelineResult:
     issues: list[Issue]
     dossier: Dossier
     bible: Bible
+    stats: dict | None = None  # RunStats.summary(): виклики, токени, cost_usd
 
     @property
     def error_count(self) -> int:
@@ -318,6 +319,7 @@ class Pipeline:
             issues=issues,
             dossier=dossier,
             bible=bible,
+            stats=summary,
         )
 
     def _pause(self, path: Path, what: str) -> None:
