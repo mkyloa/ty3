@@ -15,7 +15,7 @@ __all__ = [
     "available_backends",
 ]
 
-available_backends = ("claude-cli", "gemini", "anthropic")
+available_backends = ("claude-cli", "gemini", "anthropic", "stub")
 
 
 def build_backend(name: str, model: str | None = None, **kwargs) -> Backend:
@@ -33,6 +33,10 @@ def build_backend(name: str, model: str | None = None, **kwargs) -> Backend:
         from .anthropic_api import AnthropicBackend
 
         return AnthropicBackend(model=model or "claude-opus-5", **kwargs)
+    if name == "stub":
+        from .stub import StubBackend
+
+        return StubBackend(model=model or "stub")
     raise ValueError(
         f"невідомий бекенд {name!r}; доступні: {', '.join(available_backends)}"
     )

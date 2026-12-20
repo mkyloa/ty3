@@ -107,8 +107,8 @@ def test_unknown_backend_is_rejected():
         build_backend("gpt-5")
 
 
-def test_registry_lists_three_backends():
-    assert set(available_backends) == {"claude-cli", "gemini", "anthropic"}
+def test_registry_lists_backends():
+    assert set(available_backends) == {"claude-cli", "gemini", "anthropic", "stub"}
 
 
 def test_gemini_without_key_fails_clearly(monkeypatch):
