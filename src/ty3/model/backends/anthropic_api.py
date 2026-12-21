@@ -13,6 +13,9 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from dataclasses import replace
+
+from ..pricing import cost_of
 from .base import BackendError, Completion, PermanentBackendError, Prompt, Tools, Usage
 
 __all__ = ["AnthropicBackend"]
@@ -23,6 +26,7 @@ _WEB_FETCH = {"type": "web_fetch_20260209", "name": "web_fetch"}
 
 class AnthropicBackend:
     name = "anthropic"
+    revision = "2"
 
     def __init__(
         self,
@@ -77,7 +81,13 @@ class AnthropicBackend:
             prompt,
             effort=effort,
             max_tokens=max_tokens,
-            output_format={"type": "json_schema", "schema": schema.model_json_schema()},
+            # transform_schema додає additionalProperties: false і переносить
+            # непідтримувані обмеження (minimum/maximum) в опис — сирий
+            # model_json_schema() API відхиляє.
+            output_format={
+                "type": "json_schema",
+                "schema": self._anthropic.transform_schema(schema),
+            },
         )
         text = self._text_of(message)
         try:
@@ -168,18 +178,22 @@ class AnthropicBackend:
         ).strip()
 
     def _to_completion(self, message: Any, data: dict | None) -> Completion:
-        usage = message.usage
+        usage = usage_from_message(message.usage)
+        usage = replace(usage, cost_usd=cost_of(self.model, usage, cache_ttl=self.cache_ttl))
         return Completion(
             text=self._text_of(message),
             data=data,
-            usage=Usage(
-                input_tokens=int(usage.input_tokens or 0),
-                output_tokens=int(usage.output_tokens or 0),
-                cache_read_tokens=int(getattr(usage, "cache_read_input_tokens", 0) or 0),
-                cache_write_tokens=int(
-                    getattr(usage, "cache_creation_input_tokens", 0) or 0
-                ),
-            ),
+            usage=usage,
             backend=self.name,
             model=self.model,
         )
+
+
+def usage_from_message(usage: Any) -> Usage:
+    """Токени з `message.usage`. `input_tokens` Anthropic — лише некешована частина."""
+    return Usage(
+        input_tokens=int(getattr(usage, "input_tokens", 0) or 0),
+        output_tokens=int(getattr(usage, "output_tokens", 0) or 0),
+        cache_read_tokens=int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+        cache_write_tokens=int(getattr(usage, "cache_creation_input_tokens", 0) or 0),
+    )

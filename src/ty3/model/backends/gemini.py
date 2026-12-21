@@ -9,11 +9,13 @@ grounding-пошуком в одному виклику — тому прохі�
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from .base import BackendError, Completion, Prompt, Tools, Usage
+from ..pricing import cost_of
+from .base import BackendError, Completion, PermanentBackendError, Prompt, Tools, Usage
 
 __all__ = ["GeminiBackend"]
 
@@ -27,7 +29,24 @@ _EFFORT_TO_LEVEL = {
 }
 
 
+# Gemini 2.x не знає thinking_level (це параметр Gemini 3+) — там глибина
+# задається бюджетом токенів. -1 = динамічний бюджет на розсуд моделі.
+_EFFORT_TO_BUDGET = {"low": 1024, "medium": 4096, "high": -1, "xhigh": -1, "max": -1}
+
+
+def uses_thinking_budget(model: str) -> bool:
+    return model.startswith("gemini-2")
+
+
+def thinking_config(types, model: str, effort: str):
+    if uses_thinking_budget(model):
+        return types.ThinkingConfig(thinking_budget=_EFFORT_TO_BUDGET.get(effort, -1))
+    return types.ThinkingConfig(thinking_level=_EFFORT_TO_LEVEL.get(effort, "high"))
+
+
 class GeminiBackend:
+    revision = "2"
+
     name = "gemini"
 
     def __init__(
@@ -36,21 +55,23 @@ class GeminiBackend:
         api_key: str | None = None,
         timeout_s: int = 900,
     ) -> None:
-        try:
-            from google import genai
-        except ImportError as exc:  # pragma: no cover - залежить від оточення
-            raise BackendError(
-                "не встановлено google-genai: pip install google-genai"
-            ) from exc
-
+        # Ключ перевіряємо ДО імпорту SDK: без ключа бекенд непридатний у будь-
+        # якому разі, і саме про ключ користувач має дізнатися першим.
         key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get(
             "GOOGLE_API_KEY"
         )
         if not key:
-            raise BackendError(
+            raise PermanentBackendError(
                 "не задано GEMINI_API_KEY. Безкоштовний ключ: "
                 "https://aistudio.google.com/apikey"
             )
+        try:
+            from google import genai
+        except ImportError as exc:  # pragma: no cover - залежить від оточення
+            raise PermanentBackendError(
+                "не встановлено google-genai: pip install 'ty3[gemini]'"
+            ) from exc
+
         from google.genai import types
 
         self._types = types
@@ -130,9 +151,7 @@ class GeminiBackend:
         kwargs: dict[str, Any] = {
             "system_instruction": prompt.stable_prefix,
             "max_output_tokens": max_tokens,
-            "thinking_config": types.ThinkingConfig(
-                thinking_level=_EFFORT_TO_LEVEL.get(effort, "high")
-            ),
+            "thinking_config": thinking_config(types, self.model, effort),
         }
         if schema is not None:
             kwargs["response_mime_type"] = "application/json"
@@ -150,15 +169,29 @@ class GeminiBackend:
             raise BackendError(f"{self.name}: {type(exc).__name__}: {exc}") from exc
 
     def _to_completion(self, response: Any, data: dict | None) -> Completion:
-        meta = getattr(response, "usage_metadata", None)
+        usage = usage_from_metadata(getattr(response, "usage_metadata", None))
         return Completion(
             text=getattr(response, "text", None) or "",
             data=data,
-            usage=Usage(
-                input_tokens=int(getattr(meta, "prompt_token_count", 0) or 0),
-                output_tokens=int(getattr(meta, "candidates_token_count", 0) or 0),
-                cache_read_tokens=int(getattr(meta, "cached_content_token_count", 0) or 0),
-            ),
+            usage=replace(usage, cost_usd=cost_of(self.model, usage)),
             backend=self.name,
             model=self.model,
         )
+
+
+def usage_from_metadata(meta: Any) -> Usage:
+    """Токени Gemini у термінах `Usage`.
+
+    Дві пастки: `prompt_token_count` уже ВКЛЮЧАЄ кешовані токени (віднімаємо,
+    щоб не платити за них двічі), а `candidates_token_count` НЕ включає thinking
+    — його Google рахує окремо (`thoughts_token_count`), але оплачує як вихід.
+    """
+    def count(name: str) -> int:
+        return int(getattr(meta, name, 0) or 0)
+
+    cached = count("cached_content_token_count")
+    return Usage(
+        input_tokens=max(0, count("prompt_token_count") - cached),
+        output_tokens=count("candidates_token_count") + count("thoughts_token_count"),
+        cache_read_tokens=cached,
+    )

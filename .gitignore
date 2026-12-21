@@ -7,3 +7,6 @@ out/
 .DS_Store
 .claude/
 
+deploy/data/
+deploy/.env
+deploy/sidecar.toml

@@ -52,6 +52,11 @@ def cues():
         ("The_Brutalist_2024_WEBRip_AAC5.1.srt", "The Brutalist", 2024),
         ("Severance.S02E05.1080p.ATVP.WEB-DL.srt", "Severance", None),
         ("Anora.srt", "Anora", None),
+        # Зовнішні субтитри поряд із відео в Jellyfin: мовний суфікс — не назва
+        ("sample.en.srt", "sample", None),
+        ("Anora.eng.forced.srt", "Anora", None),
+        ("The Brutalist (2024).en.srt", "The Brutalist", 2024),
+        ("It.srt", "It", None),
     ],
 )
 def test_title_and_year_from_release_name(filename, expected_title, expected_year):
